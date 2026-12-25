@@ -85,6 +85,7 @@ void take() { xSemaphoreTake(lock, portMAX_DELAY); }
 void give() { xSemaphoreGive(lock); }
 TaskHandle_t task = nullptr;
 volatile bool resync = false;
+volatile bool quit = false;                       // stop() wants the poller gone
 
 int64_t nowL() { return esp_timer_get_time(); }   // the crystal, µs since boot
 
@@ -302,6 +303,9 @@ void poller(void*) {
   uint8_t r[48];
   uint32_t lastSend = 0;
   for (;;) {
+    take();
+    if (quit) { task = nullptr; give(); vTaskDelete(NULL); }
+    give();
     if (resync) {
       resync = false;
       take();
@@ -593,8 +597,20 @@ void start() {
   setFullScreen();
   WiFi.setSleep(false);       // power save holds replies at the access point: uneven delays
   if (!lock) lock = xSemaphoreCreateMutex();
-  if (!task) xTaskCreatePinnedToCore(poller, "ntp", 6144, nullptr, 2, &task, 0);
+  take();
+  quit = false;
+  if (!task) { resync = m.good > 0; xTaskCreatePinnedToCore(poller, "ntp", 6144, nullptr, 2, &task, 0); }
+  give();
   page = 0;
+}
+
+// Another app is starting: end the poller. The memory it holds (8 KB) is what HTTPS is short of on
+// the CYDs. The samples and the drift are kept, and coming back syncs again.
+void stop() {
+  if (!task) return;
+  quit = true;
+  for (uint32_t t0 = millis(); task && millis() - t0 < 2500; ) delay(10);
+  delay(20);                       // the idle task frees its stack
 }
 
 Model md;                       // snapshots: the poller changes the live ones under the lock

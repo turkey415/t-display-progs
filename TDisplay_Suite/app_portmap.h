@@ -88,6 +88,7 @@ int  poeUsed = -1, poeTotal = -1;    // watts
 
 SemaphoreHandle_t lock = nullptr;
 TaskHandle_t task = nullptr;
+volatile bool quit = false;          // stop() wants the poller gone
 volatile uint32_t lastRun = 0;       // the app drew recently: the poller keeps going
 
 // Poll state, for the header lamp and messages.
@@ -290,6 +291,7 @@ int exchange(IPAddress ip, int len, uint32_t id) {
     udp.endPacket();
     uint32_t t0 = millis();
     while (millis() - t0 < 800) {
+      if (quit) return 0;
       int n = udp.parsePacket();
       if (n > 0) {
         n = udp.read(rx, sizeof rx);
@@ -568,6 +570,14 @@ void poller(void*) {
   uint32_t lastSlow = 0, lastFast = 0;
   bool haveList = false;
   for (;;) {
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (quit) {
+      snmp::udp.stop(); snmp::udpOpen = false;
+      task = nullptr;
+      xSemaphoreGive(lock);
+      vTaskDelete(NULL);
+    }
+    xSemaphoreGive(lock);
     if (millis() - lastRun > 3000 || !numSw || !wifiUp()) { delay(250); continue; }
     if (swChanged) {
       xSemaphoreTake(lock, portMAX_DELAY); clearSwitch(); swChanged = false; xSemaphoreGive(lock);
@@ -597,7 +607,7 @@ void poller(void*) {
     else {
       if (!lastErr[0] || haveList) snprintf(lastErr, sizeof lastErr, "No SNMP reply from %s", swIp[curSw].c_str());
       state = P_NOREPLY;
-      delay(2000);
+      for (int i = 0; i < 40 && !quit; i++) delay(50);
     }
     delay(50);
   }
@@ -1025,8 +1035,19 @@ void start() {
   if (!numSw) state = P_NOCONFIG;
   if (!numSw || swIp[curSw] != before) swChanged = true;
   lastRun = millis();
+  xSemaphoreTake(lock, portMAX_DELAY);
+  quit = false;
   if (!task) xTaskCreatePinnedToCore(poller, "snmp", 8192, nullptr, 1, &task, 0);
+  xSemaphoreGive(lock);
   draw();
+}
+
+// Another app is starting: end the poller, so its 10 KB is free for that app.
+void stop() {
+  if (!task) return;
+  quit = true;
+  for (uint32_t t0 = millis(); task && millis() - t0 < 2500; ) delay(10);
+  delay(20);                       // the idle task frees its stack
 }
 
 void run() {
