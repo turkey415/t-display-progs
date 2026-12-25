@@ -4,7 +4,7 @@
   One firmware, several apps, picked from a menu on the device:
     Big Clock, Weather Clock, XRP Ticker, Wi-Fi Meter, Wireless Sniffer,
     Ham Shack Clock, LAN Sentinel, GXL Firewall, mDNS Browser, Ping Graph,
-    DHCP Finder, LAN Scanner
+    DHCP Finder, LAN Scanner, Probe Viewer, Port Map, SC Telemetry
 
   Wi-Fi: tries the last network set up from a phone, then the home network in secrets.h
   (if there is one). If neither is in range it opens the "TDisplay-Setup" hotspot: join it
@@ -21,6 +21,9 @@
     menu > Power off : deep sleep (screen and Wi-Fi off); the top key (CYD: a tap) or RST turns it back on
     short presses    : up to the app (usually top = next page, bottom = refresh)
 
+  From a browser on the same network: http://<the display's IP>/ switches apps, presses the
+  keys and sets the brightness (remote.h).
+
   Libraries: TFT_eSPI (Setup206_LilyGo_T_Display_S3 selected), ArduinoJson 7,
              WiFiManager (tzapu), ESP32Ping
 
@@ -32,6 +35,7 @@
 
 #include <WiFiManager.h>
 #include <Preferences.h>
+#include <esp_wifi.h>
 #include <driver/rtc_io.h>
 #include "version.h"
 #include "common.h"
@@ -49,10 +53,12 @@
 #include "app_lanscan.h"
 #include "app_probe.h"
 #include "app_portmap.h"
+#include "app_sc.h"
 #ifdef BOARD_CYD
 #include "app_preclock.h"
 #endif
 #include "updater.h"
+#include "remote.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"            // your home Wi-Fi and defaults; kept out of git
@@ -82,6 +88,9 @@
 #ifndef DEFAULT_COMMUNITY
 #define DEFAULT_COMMUNITY "public"
 #endif
+#ifndef DEFAULT_SC_BRIDGE
+#define DEFAULT_SC_BRIDGE ""
+#endif
 
 #ifdef BOARD_CYD
 const char* AP_NAME = "CYD-Setup";
@@ -110,6 +119,7 @@ App apps[] = {
   {"LAN Scanner",     "Devices on the subnet",    lanscan::start,   lanscan::run,   lanscan::press},
   {"Probe Viewer",    "Switch port from a probe", probeview::start, probeview::run, probeview::press},
   {"Port Map",        "Switch ports over SNMP",   portmap::start,   portmap::run,   portmap::press},
+  {"SC Telemetry",    "Star Citizen live data",   sctel::start,     sctel::run,     sctel::press},
 #ifdef BOARD_CYD
   {"Precision Clock", "NTP to the ms, drift",     preclock::start,  preclock::run,  preclock::press},
 #endif
@@ -121,9 +131,29 @@ Preferences prefs;
 WiFiManager wm;
 Button btnA = {BTN_A}, btnB = {BTN_B};
 
+#ifdef BOARD_CYD
+// The CYDs have no PSRAM, and HTTPS fails with less than about 80 KB free (measured 2026-12-25).
+// Several apps keep some memory after they have run, so when one that uses HTTPS is picked and
+// there is too little left, restart straight into it: the pick is already saved.
+void makeRoom() {
+  static int last = -1;
+  bool switched = last >= 0 && last != current;
+  last = current;
+  auto start = apps[current].start;
+  bool https = start == weather::start || start == xrp::start || start == ham::start;
+  if (!switched || !https || ESP.getFreeHeap() >= 82000) return;
+  Serial.printf("restarting into %s: %u bytes free\n", apps[current].name, ESP.getFreeHeap());
+  delay(300);                                    // lets the web page's answer go out
+  ESP.restart();
+}
+#endif
+
 // Every app starts in landscape; the ones that want portrait turn the screen in start().
 void startApp() {
+  if (apps[current].start != portmap::start) portmap::stop();     // the apps with a task of their own
 #ifdef BOARD_CYD
+  if (apps[current].start != preclock::start) preclock::stop();
+  makeRoom();
   fullScreen = wideOK = native = false;          // each app asks again in start()
 #endif
   setPortrait(false);
@@ -146,6 +176,7 @@ void storeSettings() {
   prefs.putString("shelly", cfg.shelly);
   prefs.putString("sw", cfg.switches);
   prefs.putString("comm", cfg.community);
+  prefs.putString("sc", cfg.scBridge);
   prefs.putBool("fahr", cfg.fahrenheit);
   prefs.putBool("h24", cfg.clock24);
   prefs.putBool("auto", cfg.autoUpdate);
@@ -154,7 +185,7 @@ void storeSettings() {
 
 void loadSettings() {
   prefs.begin("suite", true);
-  bool stored = prefs.isKey("server");
+  bool stored = prefs.isKey("server") && prefs.isKey("sc");   // the first and the newest setting
   cfg.server     = prefs.getString("server", DEFAULT_GXL_SERVER);
   cfg.key        = prefs.getString("key", DEFAULT_GXL_KEY);
   cfg.callsign   = prefs.getString("call", DEFAULT_CALLSIGN);
@@ -163,6 +194,7 @@ void loadSettings() {
   cfg.shelly     = prefs.getString("shelly", DEFAULT_SHELLY);
   cfg.switches   = prefs.getString("sw", DEFAULT_SWITCHES);
   cfg.community  = prefs.getString("comm", DEFAULT_COMMUNITY);
+  cfg.scBridge   = prefs.getString("sc", DEFAULT_SC_BRIDGE);
   cfg.fahrenheit = prefs.getBool("fahr", true);
   cfg.clock24    = prefs.getBool("h24", true);
   cfg.autoUpdate = prefs.getBool("auto", true);
@@ -191,6 +223,7 @@ WiFiManagerParameter* pHosts;
 WiFiManagerParameter* pShelly;
 WiFiManagerParameter* pSwitches;
 WiFiManagerParameter* pComm;
+WiFiManagerParameter* pSc;
 WiFiManagerParameter* pUnits;
 WiFiManagerParameter* pClock;
 WiFiManagerParameter* pAuto;
@@ -204,6 +237,9 @@ void saveParams() {
   cfg.shelly   = pShelly->getValue();  cfg.shelly.trim();
   cfg.switches = pSwitches->getValue(); cfg.switches.trim();
   cfg.community = pComm->getValue();   cfg.community.trim();
+  cfg.scBridge = pSc->getValue();      cfg.scBridge.trim();
+  cfg.scBridge.replace("http://", "");
+  if (cfg.scBridge.length() && cfg.scBridge.indexOf(':') < 0) cfg.scBridge += ":8771";
   String u = pUnits->getValue(), c = pClock->getValue(), a = pAuto->getValue();
   cfg.fahrenheit = !(u.startsWith("C") || u.startsWith("c"));
   cfg.clock24    = !c.startsWith("12");
@@ -255,6 +291,8 @@ void showSetup() {
 
 // Opens the hotspot with the setup page. Restarts afterwards, so new settings take effect cleanly.
 void runPortal() {
+  remote::stop();
+  setScreen(true);                               // the setup steps have to be seen
   setPortrait(false);
   pServer = new WiFiManagerParameter("server", "GXL Event Server (e.g. http://10.0.0.5:8000)", cfg.server.c_str(), 80);
   pKey    = new WiFiManagerParameter("key", "GXL agent key", cfg.key.c_str(), 64, "type='password'");
@@ -264,10 +302,11 @@ void runPortal() {
   pShelly = new WiFiManagerParameter("shelly", "Shelly temp sensor IP (Weather Clock 2nd temp; blank = off)", cfg.shelly.c_str(), 40);
   pSwitches = new WiFiManagerParameter("sw", "Switches for Port Map: Name=IP,Name=IP (SNMP v2c, up to 6)", cfg.switches.c_str(), 160);
   pComm   = new WiFiManagerParameter("comm", "SNMP read community (Port Map)", cfg.community.c_str(), 40, "type='password'");
+  pSc     = new WiFiManagerParameter("sc", "Star Citizen PC for SC Telemetry: IP or IP:port (blank = off)", cfg.scBridge.c_str(), 60);
   pUnits  = new WiFiManagerParameter("units", "Units: F or C", cfg.fahrenheit ? "F" : "C", 2);
   pClock  = new WiFiManagerParameter("clock", "Weather and Ham clocks: 24 or 12", cfg.clock24 ? "24" : "12", 3);
   pAuto   = new WiFiManagerParameter("auto", "Install updates from GitHub by itself: yes or no", cfg.autoUpdate ? "yes" : "no", 4);
-  for (auto* p : {pServer, pKey, pCall, pTz, pHosts, pShelly, pSwitches, pComm, pUnits, pClock, pAuto}) wm.addParameter(p);
+  for (auto* p : {pServer, pKey, pCall, pTz, pHosts, pShelly, pSwitches, pComm, pSc, pUnits, pClock, pAuto}) wm.addParameter(p);
 
   std::vector<const char*> menu = {"wifi", "param", "info", "update", "restart"};   // update: upload a .bin
   wm.setMenu(menu);
@@ -280,12 +319,28 @@ void runPortal() {
   ESP.restart();
 }
 
+// With several access points on one network name, the ESP32 joins the first one it finds, however
+// weak. This makes it look at every channel and take the strongest. WiFi.begin() without a name
+// uses the network kept in flash as it is, so that has to be changed too.
+void joinStrongest() {
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+  wifi_config_t c;
+  if (esp_wifi_get_config(WIFI_IF_STA, &c) != ESP_OK || !c.sta.ssid[0]) return;
+  if (c.sta.scan_method == WIFI_ALL_CHANNEL_SCAN && c.sta.sort_method == WIFI_CONNECT_AP_BY_SIGNAL && !c.sta.bssid_set) return;
+  c.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+  c.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+  c.sta.bssid_set = false;
+  esp_wifi_set_config(WIFI_IF_STA, &c);
+}
+
 void connectWifi(bool forceSetup) {
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {    // why a join failed, for the serial log
     Serial.printf("wifi: disconnected, reason %d\n", info.wifi_sta_disconnected.reason);
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
+  joinStrongest();
 
   if (!forceSetup) {
     bool saved = wm.getWiFiIsSaved();
@@ -443,11 +498,26 @@ void menuPress(int pin) {
   startApp();
 }
 
+// ---------- Remote control (remote.h) ----------
+void remotePick(int i) {
+  inMenu = false;
+  if (i != current) { current = i; saveApp(); }
+}
+
+void remoteKey(int pin) {
+  if (inMenu) { inMenu = false; startApp(); }      // the menu also holds setup and power off
+#ifdef BOARD_CYD
+  touch::pressTap = false;                         // not a tap at some spot on the screen
+#endif
+  apps[current].press(pin);
+}
+
 // ---------- Main ----------
 void setup() {
   gpio_hold_dis((gpio_num_t)PIN_LCD_BL);        // held low while it was powered off
   gpio_deep_sleep_hold_dis();
   bool woke = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0;
+  if (esp_reset_reason() != ESP_RST_SW) darkMark = 0;   // stays off only when it restarted itself
 #ifdef BOARD_CYD
 #ifdef PIN_TOUCH_IRQ
   if (woke) rtc_gpio_deinit((gpio_num_t)PIN_TOUCH_IRQ);
@@ -493,11 +563,20 @@ void setup() {
   configTzTime(cfg.tz.c_str(), "pool.ntp.org", "time.nist.gov");
 
   if (cfg.autoUpdate) { splash("Checking for updates"); updater::check(false); }
+  remote::begin(apps, NUM_APPS, &current, {remotePick, startApp, remoteKey});
   startApp();
 }
 
 void loop() {
+  remote::tick();
   Press a = poll(btnA), b = poll(btnB);
+  if (screenOff() && (a != NONE || b != NONE)) {   // the first press or tap only lights the screen
+    setScreen(true);
+    a = b = NONE;
+#ifdef BOARD_CYD
+    touch::forget();
+#endif
+  }
 
 #ifdef BOARD_CYD
   int tx, ty;

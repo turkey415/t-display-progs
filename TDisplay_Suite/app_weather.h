@@ -197,7 +197,13 @@ bool fetchWeather() {
   http.setTimeout(10000);
   if (!http.begin(client, url)) return false;
   int code = http.GET();
-  if (code != 200) { Serial.printf("weather HTTP %d\n", code); http.end(); return false; }
+  if (code != 200) {
+    char tls[80] = "";
+    client.lastError(tls, sizeof tls);
+    Serial.printf("weather HTTP %d tls: %s  heap %u free, %u largest\n", code, tls, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    http.end();
+    return false;
+  }
   String body = http.getString();
   http.end();
 

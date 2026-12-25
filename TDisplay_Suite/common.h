@@ -6,6 +6,7 @@
 #include <time.h>
 #include <Preferences.h>
 #include <Wire.h>
+#include <driver/gpio.h>
 
 // ---------- Board pins ----------
 // Two boards share this firmware. The default is the LilyGO T-Display-S3. Building with
@@ -94,26 +95,54 @@ struct Settings {
   String app;         // the app that runs at power-on, by name
   String switches;    // Port Map: "Name=IP,IP" switches to read over SNMP
   String community;   // Port Map: SNMP v2c read community
+  String scBridge;    // SC Telemetry: the game PC's display bridge, "10.0.0.20:8771", "" = off
 } cfg;
 
 // ---------- Backlight ----------
 const uint8_t BRIGHT[] = {255, 150, 80, 35, 10};
 const int     NUM_BRIGHT = sizeof(BRIGHT);
 
+// The screen can be turned off (backlight only) from the web page or homebase; the app keeps running.
+// Kept in memory that survives a restart but not a power cut, so a display that restarts by itself
+// at night stays dark.
+const uint32_t DARK = 0x0FF5C4EE;
+RTC_NOINIT_ATTR uint32_t darkMark;
+bool screenOff() { return darkMark == DARK; }
+
 void applyBrightness() {
-  static bool attached = false;
-  if (!attached) { ledcAttach(PIN_LCD_BL, 5000, 8); attached = true; }
-  ledcWrite(PIN_LCD_BL, BRIGHT[constrain(cfg.bright, 0, NUM_BRIGHT - 1)]);
+  int duty = screenOff() ? 0 : BRIGHT[constrain(cfg.bright, 0, NUM_BRIGHT - 1)];
+  // tft.init() turns the backlight pin into a plain output, fully on, which takes it away from the
+  // PWM. Writing then fails, so attach it (again) and repeat.
+  if (!ledcWrite(PIN_LCD_BL, duty)) {
+    ledcAttach(PIN_LCD_BL, 5000, 8);
+    ledcWrite(PIN_LCD_BL, duty);
+  }
 }
 
-void stepBrightness() {
-  cfg.bright = (cfg.bright + 1) % NUM_BRIGHT;
+// How much of the time the backlight pin is really high, 0-100, read from the pin itself.
+int backlightPct() {
+  gpio_input_enable((gpio_num_t)PIN_LCD_BL);       // reading it doesn't disturb the output
+  int high = 0, n = 0;
+  for (int64_t t0 = esp_timer_get_time(); esp_timer_get_time() - t0 < 2000; n++)   // 10 PWM periods
+    high += gpio_get_level((gpio_num_t)PIN_LCD_BL);
+  return n ? (100 * high + n / 2) / n : 0;
+}
+
+void setScreen(bool on) {
+  darkMark = on ? 0 : DARK;
+  applyBrightness();
+}
+
+void setBrightness(int step) {
+  cfg.bright = step;
   applyBrightness();
   Preferences p;
   p.begin("suite", false);
   p.putInt("bright", cfg.bright);
   p.end();
 }
+
+void stepBrightness() { setBrightness((cfg.bright + 1) % NUM_BRIGHT); }
 
 // Bumped each time Wi-Fi comes back after a drop, so apps can re-check things.
 uint32_t wifiEpoch = 0;
