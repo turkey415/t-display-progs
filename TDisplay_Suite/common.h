@@ -96,6 +96,7 @@ struct Settings {
   String switches;    // Port Map: "Name=IP,IP" switches to read over SNMP
   String community;   // Port Map: SNMP v2c read community
   String scBridge;    // SC Telemetry: the game PC's display bridge, "10.0.0.20:8771", "" = off
+  String deck;          // Auto Deck: the hub's address, IP:port
 } cfg;
 
 // ---------- Backlight ----------
