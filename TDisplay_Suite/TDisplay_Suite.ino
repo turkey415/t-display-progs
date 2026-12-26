@@ -4,7 +4,7 @@
   One firmware, several apps, picked from a menu on the device:
     Big Clock, Weather Clock, XRP Ticker, Wi-Fi Meter, Wireless Sniffer,
     Ham Shack Clock, LAN Sentinel, GXL Firewall, mDNS Browser, Ping Graph,
-    DHCP Finder, LAN Scanner, Probe Viewer, Port Map, SC Telemetry
+    DHCP Finder, LAN Scanner, Probe Viewer, Port Map, SC Telemetry, Auto Deck
 
   Wi-Fi: tries the last network set up from a phone, then the home network in secrets.h
   (if there is one). If neither is in range it opens the "TDisplay-Setup" hotspot: join it
@@ -54,6 +54,7 @@
 #include "app_probe.h"
 #include "app_portmap.h"
 #include "app_sc.h"
+#include "app_deck.h"
 #ifdef BOARD_CYD
 #include "app_preclock.h"
 #endif
@@ -91,6 +92,9 @@
 #ifndef DEFAULT_SC_BRIDGE
 #define DEFAULT_SC_BRIDGE ""
 #endif
+#ifndef DEFAULT_DECK_HUB
+#define DEFAULT_DECK_HUB ""
+#endif
 
 #ifdef BOARD_CYD
 const char* AP_NAME = "CYD-Setup";
@@ -123,6 +127,7 @@ App apps[] = {
 #ifdef BOARD_CYD
   {"Precision Clock", "NTP to the ms, drift",     preclock::start,  preclock::run,  preclock::press},
 #endif
+  {"Auto Deck",       "Prints, house, trades",    deck::start,      deck::run,      deck::press},
 };
 const int NUM_APPS = sizeof(apps) / sizeof(apps[0]);
 int current = 0;                // index of the running app
@@ -177,6 +182,7 @@ void storeSettings() {
   prefs.putString("sw", cfg.switches);
   prefs.putString("comm", cfg.community);
   prefs.putString("sc", cfg.scBridge);
+  prefs.putString("deck", cfg.deck);
   prefs.putBool("fahr", cfg.fahrenheit);
   prefs.putBool("h24", cfg.clock24);
   prefs.putBool("auto", cfg.autoUpdate);
@@ -185,7 +191,7 @@ void storeSettings() {
 
 void loadSettings() {
   prefs.begin("suite", true);
-  bool stored = prefs.isKey("server") && prefs.isKey("sc");   // the first and the newest setting
+  bool stored = prefs.isKey("server") && prefs.isKey("deck");   // the first and the newest setting
   cfg.server     = prefs.getString("server", DEFAULT_GXL_SERVER);
   cfg.key        = prefs.getString("key", DEFAULT_GXL_KEY);
   cfg.callsign   = prefs.getString("call", DEFAULT_CALLSIGN);
@@ -195,6 +201,7 @@ void loadSettings() {
   cfg.switches   = prefs.getString("sw", DEFAULT_SWITCHES);
   cfg.community  = prefs.getString("comm", DEFAULT_COMMUNITY);
   cfg.scBridge   = prefs.getString("sc", DEFAULT_SC_BRIDGE);
+  cfg.deck       = prefs.getString("deck", DEFAULT_DECK_HUB);
   cfg.fahrenheit = prefs.getBool("fahr", true);
   cfg.clock24    = prefs.getBool("h24", true);
   cfg.autoUpdate = prefs.getBool("auto", true);
@@ -224,6 +231,7 @@ WiFiManagerParameter* pShelly;
 WiFiManagerParameter* pSwitches;
 WiFiManagerParameter* pComm;
 WiFiManagerParameter* pSc;
+WiFiManagerParameter* pDeck;
 WiFiManagerParameter* pUnits;
 WiFiManagerParameter* pClock;
 WiFiManagerParameter* pAuto;
@@ -240,6 +248,9 @@ void saveParams() {
   cfg.scBridge = pSc->getValue();      cfg.scBridge.trim();
   cfg.scBridge.replace("http://", "");
   if (cfg.scBridge.length() && cfg.scBridge.indexOf(':') < 0) cfg.scBridge += ":8771";
+  cfg.deck = pDeck->getValue();        cfg.deck.trim();
+  cfg.deck.replace("http://", "");
+  if (cfg.deck.length() && cfg.deck.indexOf(':') < 0) cfg.deck += ":8774";
   String u = pUnits->getValue(), c = pClock->getValue(), a = pAuto->getValue();
   cfg.fahrenheit = !(u.startsWith("C") || u.startsWith("c"));
   cfg.clock24    = !c.startsWith("12");
@@ -303,10 +314,11 @@ void runPortal() {
   pSwitches = new WiFiManagerParameter("sw", "Switches for Port Map: Name=IP,Name=IP (SNMP v2c, up to 6)", cfg.switches.c_str(), 160);
   pComm   = new WiFiManagerParameter("comm", "SNMP read community (Port Map)", cfg.community.c_str(), 40, "type='password'");
   pSc     = new WiFiManagerParameter("sc", "Star Citizen PC for SC Telemetry: IP or IP:port (blank = off)", cfg.scBridge.c_str(), 60);
+  pDeck   = new WiFiManagerParameter("deck", "Auto Deck hub: IP or IP:port (blank = off)", cfg.deck.c_str(), 60);
   pUnits  = new WiFiManagerParameter("units", "Units: F or C", cfg.fahrenheit ? "F" : "C", 2);
   pClock  = new WiFiManagerParameter("clock", "Weather and Ham clocks: 24 or 12", cfg.clock24 ? "24" : "12", 3);
   pAuto   = new WiFiManagerParameter("auto", "Install updates from GitHub by itself: yes or no", cfg.autoUpdate ? "yes" : "no", 4);
-  for (auto* p : {pServer, pKey, pCall, pTz, pHosts, pShelly, pSwitches, pComm, pSc, pUnits, pClock, pAuto}) wm.addParameter(p);
+  for (auto* p : {pServer, pKey, pCall, pTz, pHosts, pShelly, pSwitches, pComm, pSc, pDeck, pUnits, pClock, pAuto}) wm.addParameter(p);
 
   std::vector<const char*> menu = {"wifi", "param", "info", "update", "restart"};   // update: upload a .bin
   wm.setMenu(menu);
