@@ -10,6 +10,8 @@
 //
 // The page picked last and the automatic switch are kept over a restart.
 //
+// On the 3.5" CYD the look can be changed (sc_looks.h): setup page, or POST /api/look?v=0..3.
+//
 // The 3.5" CYD uses its whole 480x320 screen in colour (setNative) with six pages: Flight
 // (speed, altitude, vertical speed, heading, fuel, shield faces), Systems (the ship's warning
 // lights, power, weapons, countermeasures), Quantum, Contract, Pilot and Load. Tap a tab to open its
@@ -18,6 +20,9 @@
 #include <HTTPClient.h>
 #include <Preferences.h>
 #include <ArduinoJson.h>
+#ifdef BOARD_CYD35
+#include "mono_font.h"
+#endif
 
 namespace sctel {
 
@@ -561,7 +566,10 @@ void pageLoad() {
   txt(loadNote(), W / 2, 256, 2, C_DIM, TC_DATUM);
 }
 
+#include "sc_looks.h"
+
 void render() {
+  if (looks::look != looks::PLAIN) { looks::renderL(); return; }
   spr.fillSprite(C_BG);
   const char *bigMsg = "", *smallMsg = "";
   if (problem(bigMsg, smallMsg)) {
@@ -682,6 +690,7 @@ void start() {
   backTo = -1;
   loadPage();
 #ifdef BOARD_CYD35
+  big::looks::load();
   setNative();
 #endif
   draw();
