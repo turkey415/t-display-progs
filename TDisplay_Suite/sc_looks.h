@@ -145,10 +145,14 @@ void tabsL() {
 }
 
 String place() {
-  String w = doc["loc"] | "";
-  const char* sys = doc["sys"] | "";
-  if (*sys) w += String(w.length() ? ", " : "") + sys;
-  return up(w.length() ? w : String("-"));
+  const char *w = doc["loc"] | "", *sys = doc["sys"] | "";
+  return up(*w ? w : *sys ? sys : "-");
+}
+
+String starSystem() {                   // "Nyx System" -> "NYX"
+  String s = up(doc["sys"] | "");
+  if (s.endsWith(" SYSTEM")) s.remove(s.length() - 7);
+  return s;
 }
 
 void footerL() {
@@ -163,13 +167,21 @@ void footerL() {
   int crime = doc["crime"] | 0;
   bool safe = doc["safe"] | false;
   String r = crime ? "CRIMESTAT " + String(crime) : safe ? String("ARMISTICE") : up(doc["jur"] | "");
-  int ry = 299;
-  if (crime) flag(r, W - 10, ry, 14, true, TR_DATUM); else t(r, W - 10, ry, 14, LC.lo, TR_DATUM);
+  String sys = starSystem();
   if (term()) {
-    t("LOC: " + cut(place(), 416, 17), 12, 276, 17, LC.hi);
+    t("LOC: " + cut(place(), 416, 17), 12, 275, 17, LC.hi);
     t("READY", 12, 297, 17, LC.lo);
     if (millis() / 600 % 2) spr.fillRect(66, 299, 9, 15, LC.hi);
-  } else t(cut(place(), W - 34 - r.length() * 8, 14), 10, 299, 14, LC.text);
+    if (crime) flag(r, 468, 297, 17, true, TR_DATUM); else t(r, 468, 297, 17, LC.hi, TR_DATUM);
+    if (sys.length()) t(cut("SYS: " + sys, 366 - r.length() * 10, 17), 92, 297, 17, LC.hi);
+    return;
+  }
+  // One line: the place, and on the right the star system in turn with who runs it or what is wrong.
+  bool second = r.length() && (!sys.length() || millis() / 4000 % 2);
+  int px = second ? 17 : 21, w = (second ? r : sys).length() * adv(px);
+  if (second && crime) flag(r, 472, 298, 17, true, TR_DATUM);
+  else t(second ? r : sys, 472, second ? 298 : 295, px, LC.hi, TR_DATUM);
+  t(cut(place(), 448 - w, 17), 8, 298, 17, LC.text);
 }
 
 // ---------- pages ----------
