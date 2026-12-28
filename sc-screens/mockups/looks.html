@@ -1,0 +1,54 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>SC Screens looks</title>
+<style>body{background:#1b1d20;color:#dde;font:16px system-ui;margin:24px;width:1010px}h2{margin:22px 0 8px;font-size:18px}
+.r{display:flex;gap:18px}canvas{width:480px;height:320px;border:8px solid #08090a;border-radius:8px}</style>
+<h2>1. Old terminal, green</h2><div class="r"><canvas id="g1"></canvas><canvas id="g2"></canvas></div>
+<h2>2. Old terminal, amber</h2><div class="r"><canvas id="a1"></canvas><canvas id="a2"></canvas></div>
+<h2>3. Ship MFD</h2><div class="r"><canvas id="m1"></canvas><canvas id="m2"></canvas></div>
+<script>
+const TABS=["FLT","SYS","QTM","JOB","PLT","LOAD"];
+function ctx(id){const c=document.getElementById(id);c.width=480;c.height=320;return c.getContext("2d")}
+function T(x,s,X,Y,px,col,al="left",w="bold"){x.font=`${w} ${px}px "DejaVu Sans Mono",monospace`;x.fillStyle=col;x.textAlign=al;x.textBaseline="top";x.fillText(s,X,Y)}
+function R(x,X,Y,W,H,c){x.strokeStyle=c;x.lineWidth=1;x.strokeRect(X+.5,Y+.5,W,H)}
+function F(x,X,Y,W,H,c){x.fillStyle=c;x.fillRect(X,Y,W,H)}
+// ---- old terminal
+function term(id,page,P){const x=ctx(id);F(x,0,0,480,320,P.bg);
+ for(let i=0;i<6;i++){const on=i==page;if(on)F(x,i*80+2,2,76,24,P.hi);T(x,on?TABS[i]:"F"+(i+1)+" "+TABS[i],i*80+40,8,on?14:12,on?P.bg:P.lo,"center")}
+ F(x,0,29,480,1,P.lo);
+ const row=(k,v,y,c=P.hi)=>{T(x,k,12,y,14,P.lo);T(x,v,112,y,14,c)};
+ const bar=(k,p,y,c=P.hi)=>{T(x,k,12,y,14,P.lo);T(x,"[",70,y,14,P.lo);for(let i=0;i<20;i++)F(x,82+i*10,y+2,8,11,i<p/5?c:P.off);T(x,"]",284,y,14,P.lo);T(x,String(p).padStart(3)+"%",300,y,14,c)};
+ if(page==0){T(x,"> HULL C    MODE:SCM    GEAR:UP",12,38,14,P.hi);
+  T(x,"512",12,62,64,P.hi);T(x,"M/S",136,106,16,P.lo);
+  [["ALT","12.4 KM"],["V/S","-2.3"],["HDG","068"]].forEach(([a,b],i)=>{T(x,a,270,66+i*22,16,P.lo);T(x,b,330,66+i*22,16,P.hi)});
+  bar("HYD",87,146);bar("QTM",62,168);bar("BST",90,190);bar("HULL",100,212);
+  T(x,"SHIELDS",372,142,14,P.lo);[["F",100],["B",74],["L",91],["R",40]].forEach(([a,p],i)=>{T(x,a,372,164+i*18,14,P.lo);T(x,String(p).padStart(3)+"%",396,164+i*18,14,P.hi)});
+ }else{T(x,"> SHIP SYSTEMS STATUS",12,38,14,P.hi);
+  [["POWER","OK"],["WEAPONS","OK"],["THRUST","OK"],["SHIELDS","CAUTION"],["COOLERS","OK"],["Q-DRIVE","STANDBY"],["RADAR","OK"]].forEach(([k,v],i)=>{const y=62+i*22,w=v=="CAUTION";
+   T(x,(k+" ").padEnd(15,"."),12,y,14,P.lo);if(w)F(x,150,y-3,74,19,P.hi);T(x,v,156,y,14,w?P.bg:v=="OK"?P.hi:P.lo)});
+  F(x,244,60,1,158,P.lo);T(x,"WEAPONS",256,62,14,P.lo);["1 LASER RPTR S3  RDY","2 LASER RPTR S3  RDY","3 BALLISTIC      ---"].forEach((s,i)=>T(x,s,256,84+i*20,14,i<2?P.hi:P.lo));
+  T(x,"DECOY  48",256,160,14,P.hi);T(x,"NOISE  30",256,182,14,P.hi)}
+ F(x,0,244,480,1,P.lo);T(x,"LOC: STARLIGHT SERVICE STATION, PYRO",12,254,14,P.hi);T(x,"JUR: ROUGH & READY",12,274,14,P.lo);
+ T(x,"READY",12,296,14,P.lo);F(x,64,296,9,14,P.hi);T(x,"LINK OK",468,296,14,P.lo,"right");
+ x.fillStyle="rgba(0,0,0,.28)";for(let y=0;y<320;y+=3)x.fillRect(0,y,480,1)}
+// ---- MFD
+function mfd(id,page){const x=ctx(id),C="#4fd8f0",D="#2b7f94",O="#0d2c36",A="#ffab2e",B="#030a0e",W="#e4fbff";F(x,0,0,480,320,B);
+ const cor=(X,Y,w,h,c=D)=>{x.strokeStyle=c;x.lineWidth=2;const l=10;x.beginPath();[[X,Y,1,1],[X+w,Y,-1,1],[X,Y+h,1,-1],[X+w,Y+h,-1,-1]].forEach(([a,b,s,t])=>{x.moveTo(a+s*l,b);x.lineTo(a,b);x.lineTo(a,b+t*l)});x.stroke()};
+ for(let i=0;i<6;i++){const on=i==page,X=i*80+3;x.beginPath();x.moveTo(X+8,3);x.lineTo(X+74,3);x.lineTo(X+74,18);x.lineTo(X+66,26);x.lineTo(X,26);x.lineTo(X,11);x.closePath();x.fillStyle=on?C:O;x.fill();T(x,TABS[i],X+37,8,13,on?B:C,"center")}
+ const seg=(k,p,X,y,c=C)=>{T(x,k,X,y,12,D);for(let i=0;i<14;i++)F(x,X+38+i*9,y,7,12,i<p/100*14?c:O);T(x,p+"%",X+198,y,12,W,"right")};
+ if(page==0){cor(8,36,60,248);T(x,"M/S",38,40,11,D,"center");
+  for(let i=0;i<=20;i++){const y=60+i*10,m=i%5==0;F(x,m?44:52,y,m?20:12,1,D);if(m)T(x,String(700-i*20),40,y-5,10,D,"right")}
+  x.fillStyle=C;x.beginPath();x.moveTo(72,154);x.lineTo(84,146);x.lineTo(150,146);x.lineTo(150,176);x.lineTo(84,176);x.lineTo(72,162);x.fill();T(x,"512",117,149,26,B,"center");
+  T(x,"HULL C",84,42,18,W);T(x,"SCM",84,66,14,A);T(x,"GEAR UP",126,66,14,D);
+  [["ALT","12.4 KM"],["V/S","-2.3"],["HDG","068"]].forEach(([a,b],i)=>{T(x,a,84,92+i*17,12,D);T(x,b,118,92+i*17,12,W)});
+  cor(262,36,210,146);T(x,"SHIELDS",270,42,12,D);
+  const q=(p,a,b)=>{x.strokeStyle=p<50?A:C;x.lineWidth=8;x.beginPath();x.arc(367,112,52,a,b);x.stroke()},z=Math.PI/4;q(100,-3*z+.08,-z-.08);q(40,-z+.08,z-.08);q(74,z+.08,3*z-.08);q(91,3*z+.08,5*z-.08);
+  x.strokeStyle=W;x.lineWidth=1.5;x.beginPath();x.moveTo(367,82);x.lineTo(376,112);x.lineTo(392,132);x.lineTo(367,126);x.lineTo(342,132);x.lineTo(358,112);x.closePath();x.stroke();
+  T(x,"100",367,42,12,W,"center");T(x,"40",428,106,12,A);T(x,"74",367,168,12,W,"center");T(x,"91",306,106,12,W,"right");
+  seg("HYD",87,266,196);seg("QTM",62,266,216);seg("BST",90,266,236);seg("HUL",100,266,256);
+ }else{cor(8,36,464,150);T(x,"SHIP SYSTEMS",18,42,12,D);
+  [["PWR",1],["WPN",1],["THR",1],["SHLD",2],["COOL",1],["QDRV",0],["RADR",1],["PROX",0],["HIT",0],["MISL",1]].forEach(([k,s],i)=>{const X=20+i%5*90,Y=62+(i/5|0)*60;F(x,X,Y,80,48,s==2?A:s?O:B);R(x,X,Y,80,48,s==2?A:s?C:O);T(x,k,X+40,Y+9,15,s==2?B:s?C:D,"center");T(x,s==2?"CAUTION":s?"NOMINAL":"OFF",X+40,Y+30,10,s==2?B:D,"center")});
+  cor(8,196,300,88);["LASER REPEATER S3","LASER REPEATER S3","BALLISTIC REPEATER"].forEach((s,i)=>{F(x,18,209+i*24,10,10,i<2?C:O);T(x,s,36,207+i*24,13,i<2?W:D);T(x,i<2?"RDY":"---",298,207+i*24,13,i<2?C:D,"right")});
+  cor(318,196,154,88);T(x,"DECOY",328,212,13,D);T(x,"48",462,206,22,W,"right");T(x,"NOISE",328,248,13,D);T(x,"30",462,242,22,W,"right")}
+ F(x,0,294,480,1,D);T(x,"STARLIGHT SERVICE STATION, PYRO",10,301,12,W);T(x,"ROUGH & READY",470,301,12,D,"right")}
+const G={bg:"#020a04",hi:"#5dff8a",lo:"#279a4a",off:"#0a2a14"},A={bg:"#0c0500",hi:"#ffb638",lo:"#b06a10",off:"#2e1a02"};
+term("g1",0,G);term("g2",1,G);term("a1",0,A);term("a2",1,A);mfd("m1",0);mfd("m2",1);
+</script></html>

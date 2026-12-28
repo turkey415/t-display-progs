@@ -250,6 +250,7 @@ WiFiManagerParameter* pUnits;
 WiFiManagerParameter* pClock;
 WiFiManagerParameter* pAuto;
 WiFiManagerParameter* pSide;
+WiFiManagerParameter* pLook = nullptr;       // 3.5" CYD only
 
 void saveParams() {
   cfg.server   = pServer->getValue();  cfg.server.trim();
@@ -272,6 +273,10 @@ void saveParams() {
   cfg.autoUpdate = !(a.startsWith("n") || a.startsWith("N"));
   String side = pSide->getValue();     side.trim();
   if (side.length()) sctel::setSide(side[0] == 'L' || side[0] == 'l');
+#ifdef BOARD_CYD35
+  String look = pLook->getValue();     look.trim();
+  if (look.length() && isDigit(look[0])) sctel::big::looks::set(look[0] - '0');
+#endif
   if (!cfg.tz.length()) cfg.tz = DEFAULT_TZ;
   if (cfg.server.length() && !cfg.server.startsWith("http")) cfg.server = "http://" + cfg.server;
   storeSettings();
@@ -346,6 +351,10 @@ void runPortal() {
   for (auto* p : {pServer, pKey, pCall, pTz, pHosts, pShelly, pSwitches, pComm, pSc, pDeck, pUnits, pClock, pAuto, pSide}) wm.addParameter(p);
 
   std::vector<const char*> menu = {"wifi", "param", "info", "update", "restart"};   // update: upload a .bin
+#endif
+#ifdef BOARD_CYD35
+  pLook   = new WiFiManagerParameter("look", "SC Telemetry look: 1 = ship MFD, 2 = green terminal, 3 = amber terminal, 0 = plain (blank = leave as it is)", "", 2);
+  wm.addParameter(pLook);
 #endif
   wm.setMenu(menu);
   wm.setTitle(PORTAL_TITLE);

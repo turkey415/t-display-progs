@@ -28,6 +28,8 @@ Programs for the **LilyGO T-Display-S3** (ESP32-S3, 1.9" 170×320 screen). The s
 
 For Star Citizen screens only, with a Windows app for the game PC, see [sc-screens](sc-screens/README.md).
 
+On the 3.5" CYD, SC Telemetry has four looks: a ship MFD (the default), an old terminal in green or amber, and the plain one. Pick one on the display's web page, with `POST /api/look?v=0` (plain) to `3`, or on the setup page.
+
 ### Remote control
 
 From a browser on the same network, `http://<the display's IP>/` switches apps, presses the two keys, turns the screen off and on, sets the brightness, and renames or restarts the display (handy when it is built into an enclosure). The IP is at the top of the app menu, and on the CYD's status bar. [homebase](https://github.com/turkey415/homebase) finds every display on the LAN and has the same controls in its Displays panel.

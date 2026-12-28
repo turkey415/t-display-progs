@@ -6,6 +6,7 @@
 //   POST /api/bright?v=0..4      backlight step, 0 = brightest
 //   POST /api/screen?on=0|1      screen off or on (the app keeps running)
 //   POST /api/name?v=Desk        what this display is called
+//   POST /api/look?v=0..3        how SC Telemetry looks (3.5" CYD only)
 //   POST /api/restart
 // POSTs answer with the new state. They need the header "X-Display: 1" and the display's own IP as
 // the host, which stops web pages on other sites from sending them. There is no login: anyone on
@@ -50,13 +51,15 @@ button.on{background:#3987e5;border-color:#3987e5}button:disabled{opacity:.5}inp
 </style></head><body><h1 id="n">...</h1><small id="i"></small><div id="m" role="status"></div>
 <h2>Keys</h2><div class="g"><button data-p="key?k=top">Top key (next page)</button><button data-p="key?k=bottom">Bottom key</button></div>
 <h2>App</h2><div class="g" id="a"></div>
+<div id="lb" hidden><h2>Star Citizen look</h2><div class="g" id="l"></div></div>
 <h2><label for="b">Brightness</label></h2><input type="range" id="b" min="0" max="4">
 <h2>Display</h2><div class="g"><button id="s">Screen off</button><button id="r">Rename</button><button id="x">Restart</button></div>
 <script>
 const $=i=>document.getElementById(i);let s;
 function draw(d){s=d;document.title=$('n').textContent=d.name;$('s').textContent=d.screen?'Screen off':'Screen on';$('i').textContent='v'+d.version+' \u00b7 '+d.ip+' \u00b7 '+d.rssi+' dBm';
 $('b').max=d.levels-1;$('b').value=d.levels-1-d.bright;$('a').replaceChildren(...d.apps.map(n=>{const b=document.createElement('button');
-b.textContent=n;b.className=n===d.app?'on':'';b.dataset.p='app?name='+encodeURIComponent(n);return b}))}
+b.textContent=n;b.className=n===d.app?'on':'';b.dataset.p='app?name='+encodeURIComponent(n);return b}));
+$('lb').hidden=!d.looks;if(d.looks)$('l').replaceChildren(...d.looks.map((n,i)=>{const b=document.createElement('button');b.textContent=n;b.className=i===d.look?'on':'';b.dataset.p='look?v='+i;return b}))}
 async function go(p){const o=p?{method:'POST',headers:{'X-Display':'1'}}:{};try{const r=await fetch('/api/'+(p||'state'),o),d=await r.json();
 if(!r.ok)throw Error(d.error);draw(d);$('m').textContent=''}catch(e){$('m').textContent=p?'Not done: '+e.message:'Display not answering'}}
 document.addEventListener('click',e=>{const p=e.target.dataset.p;if(p)go(p)});
@@ -89,6 +92,11 @@ void sendState() {
   j += ",\"bright\":" + String(cfg.bright) + ",\"levels\":" + String(NUM_BRIGHT);
   j += String(",\"screen\":") + (screenOff() ? "false" : "true");
   j += ",\"backlight\":" + String(backlightPct());
+#ifdef BOARD_CYD35
+  j += ",\"look\":" + String(sctel::big::looks::look) + ",\"looks\":[";
+  for (int i = 0; i < sctel::big::looks::COUNT; i++) j += String(i ? "," : "") + "\"" + sctel::big::looks::NAMES[i] + "\"";
+  j += "]";
+#endif
   j += ",\"app\":\"" + String(list[*running].name) + "\",\"apps\":[";
   for (int i = 0; i < count; i++) { if (i) j += ','; j += '"'; j += list[i].name; j += '"'; }
   j += "]}";
@@ -143,6 +151,41 @@ void onScreen() {
   sendState();
 }
 
+#ifdef BOARD_CYD35
+void onLook() {
+  if (!allowed()) return;
+  String v = server.arg("v");
+  if (v.length() != 1 || v[0] < '0' || v[0] >= '0' + sctel::big::looks::COUNT) { fail(400, "v is 0 to 3"); return; }
+  sctel::big::looks::set(v[0] - '0');
+  sctel::dirty = true;
+  sendState();
+}
+
+#ifdef SHOT
+// Test builds only: a page of SC Telemetry as raw RGB565 (big-endian), 480x320 and the rest of the last strip.
+void onShot() {
+  if (server.hasArg("src")) { cfg.scBridge = server.arg("src"); sendState(); return; }   // until the restart
+  int keepP = sctel::page, keepL = sctel::big::looks::look;
+  sctel::page = server.arg("page").toInt();
+  sctel::big::looks::look = server.arg("look").toInt();
+  if (server.hasArg("t")) sctel::doc["load"]["left"] = server.arg("t").toInt();
+  server.setContentLength(6 * 480 * 56 * 2);
+  server.send(200, "application/octet-stream", "");
+  uint32_t us = 0;
+  for (band = 0; band < 6; band++) {
+    spr.setOrigin(0, -56 * band);
+    uint32_t t0 = micros();
+    sctel::big::render();
+    us += micros() - t0;
+    server.client().write((uint8_t*)spr.getPointer(), 480 * 56 * 2);
+  }
+  band = 0; spr.setOrigin(0, 0);
+  Serial.printf("shot page %d look %d: %u ms\n", sctel::page, sctel::big::looks::look, us / 1000);
+  sctel::page = keepP; sctel::big::looks::look = keepL;
+}
+#endif
+#endif
+
 void onName() {
   if (!allowed()) return;
   String v = clean(server.arg("v"));
@@ -187,6 +230,12 @@ void begin(const App* apps, int n, const int* current, Hooks h) {
   server.on("/api/key", HTTP_POST, onKey);
   server.on("/api/bright", HTTP_POST, onBright);
   server.on("/api/screen", HTTP_POST, onScreen);
+#ifdef BOARD_CYD35
+  server.on("/api/look", HTTP_POST, onLook);
+#ifdef SHOT
+  server.on("/api/shot", HTTP_GET, onShot);
+#endif
+#endif
   server.on("/api/name", HTTP_POST, onName);
   server.on("/api/restart", HTTP_POST, onRestart);
   server.onNotFound([] { fail(404, "not found"); });
