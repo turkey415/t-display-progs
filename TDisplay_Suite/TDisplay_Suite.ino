@@ -628,7 +628,10 @@ void loop() {
 #ifdef BOARD_CYD
   int tx, ty;
   bool tapped = touch::tap(tx, ty);
-  touch::pressTap = tapped; touch::pressX = tx; touch::pressY = ty;
+  // Where the finger was when it was a top-key press. Not taken from tap(): that one drops touches
+  // over 600 ms, and while an app draws and fetches a short tap can measure longer than that.
+  touch::pressTap = b == SHORT; touch::pressX = touch::x; touch::pressY = touch::y;
+  if (b == SHORT) Serial.printf("tap at %d,%d%s\n", touch::x, touch::y, tapped ? "" : " (slow)");
 #endif
   if (inMenu) {
 #ifdef BOARD_CYD
