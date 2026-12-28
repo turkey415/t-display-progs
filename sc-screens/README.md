@@ -32,6 +32,8 @@ Do one screen at a time, because both make a hotspot with the same name.
 
 **L** stays on Flight. **R** shows Systems, and Quantum during a jump. Tap a tab to change the page; the screen remembers it. Hold a finger on the screen for 3 seconds to open the setup again.
 
+There are four looks: a ship MFD (the default), an old terminal in green or amber, and a plain one. Change it on the same setup page.
+
 Tick **Show a test flight** in the PC app to try the screens without the game.
 
 ## If something is wrong
