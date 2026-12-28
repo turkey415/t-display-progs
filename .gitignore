@@ -1,3 +1,6 @@
 secrets.h
 build/
 *.bin
+__pycache__/
+sc-screens/dist/
+*.spec

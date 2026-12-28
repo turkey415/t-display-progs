@@ -61,7 +61,9 @@
 #include "updater.h"
 #include "remote.h"
 
-#if __has_include("secrets.h")
+// SC_ONLY is the build for other people (sc-screens/): SC Telemetry and nothing else, never with
+// what is in secrets.h, and no updates over Wi-Fi (the releases carry the full suite).
+#if __has_include("secrets.h") && !defined(SC_ONLY)
 #include "secrets.h"            // your home Wi-Fi and defaults; kept out of git
 #endif
 #ifndef HOME_SSID
@@ -97,8 +99,13 @@
 #endif
 
 #ifdef BOARD_CYD
+#ifdef SC_ONLY
+const char* AP_NAME = "SC-Screen-Setup";
+#define PORTAL_TITLE "SC Screen v" FW_VERSION
+#else
 const char* AP_NAME = "CYD-Setup";
 #define PORTAL_TITLE "CYD Suite v" FW_VERSION
+#endif
 #else
 const char* AP_NAME = "TDisplay-Setup";
 #define PORTAL_TITLE "T-Display v" FW_VERSION
@@ -109,6 +116,9 @@ const uint32_t PORTAL_SECS  = 300;
 const uint32_t MENU_IDLE_MS = 30UL * 1000UL;
 
 App apps[] = {
+#ifdef SC_ONLY
+  {"SC Telemetry",    "Star Citizen live data",   sctel::start,     sctel::run,     sctel::press},
+#else
   {"Big Clock",       "Just the time, huge",      bigclock::start, bigclock::run, bigclock::press},
   {"Weather Clock",   "Weather, sun, alerts",     weather::start,  weather::run,  weather::press},
   {"XRP Ticker",      "Price + history graph",    xrp::start,      xrp::run,      xrp::press},
@@ -128,6 +138,7 @@ App apps[] = {
   {"Precision Clock", "NTP to the ms, drift",     preclock::start,  preclock::run,  preclock::press},
 #endif
   {"Auto Deck",       "Prints, house, trades",    deck::start,      deck::run,      deck::press},
+#endif
 };
 const int NUM_APPS = sizeof(apps) / sizeof(apps[0]);
 int current = 0;                // index of the running app
@@ -205,6 +216,9 @@ void loadSettings() {
   cfg.fahrenheit = prefs.getBool("fahr", true);
   cfg.clock24    = prefs.getBool("h24", true);
   cfg.autoUpdate = prefs.getBool("auto", true);
+#ifdef SC_ONLY
+  cfg.autoUpdate = false;
+#endif
   cfg.bright     = prefs.getInt("bright", 0);
   cfg.app        = prefs.getString("appn", DEFAULT_APP_NAME);
   prefs.end();
@@ -235,6 +249,7 @@ WiFiManagerParameter* pDeck;
 WiFiManagerParameter* pUnits;
 WiFiManagerParameter* pClock;
 WiFiManagerParameter* pAuto;
+WiFiManagerParameter* pSide;
 
 void saveParams() {
   cfg.server   = pServer->getValue();  cfg.server.trim();
@@ -255,6 +270,8 @@ void saveParams() {
   cfg.fahrenheit = !(u.startsWith("C") || u.startsWith("c"));
   cfg.clock24    = !c.startsWith("12");
   cfg.autoUpdate = !(a.startsWith("n") || a.startsWith("N"));
+  String side = pSide->getValue();     side.trim();
+  if (side.length()) sctel::setSide(side[0] == 'L' || side[0] == 'l');
   if (!cfg.tz.length()) cfg.tz = DEFAULT_TZ;
   if (cfg.server.length() && !cfg.server.startsWith("http")) cfg.server = "http://" + cfg.server;
   storeSettings();
@@ -294,7 +311,9 @@ void showSetup() {
   spr.setTextColor(C_TEXT, C_BG);
   spr.drawString("A setup page opens (or go to 192.168.4.1)", 160, 82);
   spr.drawString("Configure WiFi: network + settings", 160, 100);
+#ifndef SC_ONLY
   spr.drawString("Setup: settings only", 160, 118);
+#endif
   spr.setTextColor(C_DIM, C_BG);
   spr.drawString("Restarts after saving, or in 5 min", 160, 148);
   show();
@@ -318,9 +337,16 @@ void runPortal() {
   pUnits  = new WiFiManagerParameter("units", "Units: F or C", cfg.fahrenheit ? "F" : "C", 2);
   pClock  = new WiFiManagerParameter("clock", "Weather and Ham clocks: 24 or 12", cfg.clock24 ? "24" : "12", 3);
   pAuto   = new WiFiManagerParameter("auto", "Install updates from GitHub by itself: yes or no", cfg.autoUpdate ? "yes" : "no", 4);
-  for (auto* p : {pServer, pKey, pCall, pTz, pHosts, pShelly, pSwitches, pComm, pSc, pDeck, pUnits, pClock, pAuto}) wm.addParameter(p);
+  pSide   = new WiFiManagerParameter("side", "Two SC Telemetry screens: L = left, R = right (blank = leave as it is)", "", 2);
+#ifdef SC_ONLY
+  // Without "param" in the menu the settings are on the Wi-Fi page: one form for everything.
+  for (auto* p : {pSc, pSide}) wm.addParameter(p);
+  std::vector<const char*> menu = {"wifi", "info", "restart"};
+#else
+  for (auto* p : {pServer, pKey, pCall, pTz, pHosts, pShelly, pSwitches, pComm, pSc, pDeck, pUnits, pClock, pAuto, pSide}) wm.addParameter(p);
 
   std::vector<const char*> menu = {"wifi", "param", "info", "update", "restart"};   // update: upload a .bin
+#endif
   wm.setMenu(menu);
   wm.setTitle(PORTAL_TITLE);
   wm.setSaveParamsCallback(saveParams);
@@ -450,6 +476,11 @@ bool inMenu = false;
 #else
 #define BOARD_WAKE_BLURB "Top key turns it on"
 #endif
+#ifdef SC_ONLY
+#define UPDATE_BLURB "By USB"
+#else
+#define UPDATE_BLURB "From GitHub releases"
+#endif
 int  menuPick = 0, menuTop = 0;
 uint32_t menuSince = 0;
 
@@ -466,7 +497,7 @@ void drawMenu() {
     if (sel) spr.fillRoundRect(2, y, 312, ROW_H - 1, 4, C_HDR);
     if (i == current) spr.fillCircle(10, y + 10, 3, C_GOOD);     // the one running now
     static const char* ACTIONS[] = {"Check for update", "Wi-Fi & settings", "Power off"};
-    static const char* ACTION_BLURBS[] = {"From GitHub releases", "Setup hotspot", BOARD_WAKE_BLURB};
+    static const char* ACTION_BLURBS[] = {UPDATE_BLURB, "Setup hotspot", BOARD_WAKE_BLURB};
     const char* name  = i < NUM_APPS ? apps[i].name  : ACTIONS[i - NUM_APPS];
     const char* blurb = i < NUM_APPS ? apps[i].blurb : ACTION_BLURBS[i - NUM_APPS];
     spr.setTextDatum(ML_DATUM);
@@ -505,7 +536,11 @@ void menuPress(int pin) {
   inMenu = false;
   if (menuPick == NUM_APPS + 2) { powerOff("Powering off"); return; }
   if (menuPick == NUM_APPS + 1) { runPortal(); return; }
+#ifdef SC_ONLY
+  if (menuPick == NUM_APPS) { updater::screen("Update by USB", "This build has no Wi-Fi updates"); delay(2500); startApp(); return; }
+#else
   if (menuPick == NUM_APPS) { updater::check(true); startApp(); return; }
+#endif
   if (menuPick != current) { current = menuPick; saveApp(); }
   startApp();
 }

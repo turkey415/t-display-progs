@@ -26,6 +26,8 @@ Programs for the **LilyGO T-Display-S3** (ESP32-S3, 1.9" 170×320 screen). The s
 | **Precision Clock** *(CYD only)* | A full-screen lab clock in LED digits to the millisecond (tap them: red, green or dark blue), kept by its own NTP client: six servers (Cloudflare, Google, Apple, NIST, pool.ntp.org, the gateway) polled every 64 s, the shortest-round-trip sample per server, Marzullo's algorithm to drop servers that disagree, and a weighted average of the rest. It learns the board crystal's drift (ppm and s/day) from 30 minutes of offsets so the time runs smoothly between samples, and shows the honest error bound (±) NTP computes. Also UTC, Unix time, MJD, day of year and ISO week. Tap: the clock → a source table like `ntpq -p` (reach, offset, delay, jitter, which server is in use or rejected) → three clocks side by side (NTP, the ESP32's own SNTP clock, and the bare crystal left free-running since the first sync) with a graph of the crystal's wander. BOOT: sync again now. |
 | **Auto Deck** | Shows whatever is going on. 3D printers that are printing (percent, time left, finish time, layer, temperatures, watts), each for the same time; Star Citizen flight data and the best trades while the game runs; otherwise a house board (UPS, load, pump, temperatures, printers, services). A house alarm takes over. With several screens on this app, each shows something different. Top key: step through every page (automatic again after a minute). Bottom key: hold the page. Needs a deck-hub server on the network, which picks the pages. Read-only. |
 
+For Star Citizen screens only, with a Windows app for the game PC, see [sc-screens](sc-screens/README.md).
+
 ### Remote control
 
 From a browser on the same network, `http://<the display's IP>/` switches apps, presses the two keys, turns the screen off and on, sets the brightness, and renames or restarts the display (handy when it is built into an enclosure). The IP is at the top of the app menu, and on the CYD's status bar. [homebase](https://github.com/turkey415/homebase) finds every display on the LAN and has the same controls in its Displays panel.
@@ -49,6 +51,7 @@ Settings on that page:
 - **Shelly temp sensor IP** (optional): a Shelly device on the Wi-Fi with a temperature sensor, e.g. `10.2.1.60`. The Weather Clock then shows that local reading (say, a well-house sensor) next to the online temperature, labelled **AIR** and **WELL**. Blank turns it off. Uses the Shelly local HTTP API (Gen1 or Gen2+), which is on with no login unless you set a device password.
 - **Switches for Port Map**: `Name=IP,Name=IP`, up to 6 (`IP:port` for an agent on another port), and the **SNMP read community** (v2c). The switch must answer SNMP from the display's Wi-Fi address, so check any `snmp-server community ... RO <acl>`.
 - **Star Citizen PC** (optional): the IP of the PC running the display bridge, for SC Telemetry (port 8771 unless you add one).
+- **Two SC Telemetry screens** (optional): `L` keeps this screen on Flight, `R` starts it on the second page and shows Quantum during a jump. SC Telemetry also remembers the page picked last.
 - **Auto Deck hub** (optional): the IP of the deck-hub server (port 8774 unless you add one).
 - **Units** F or C, **clock** 24 or 12 (for the Weather and Ham clocks; the Big Clock is always 24-hour).
 - **Install updates by itself**: yes or no (see below).
