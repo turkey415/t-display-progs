@@ -327,6 +327,11 @@ bool keyDown(int pin) {
 // A short press fires when the key is let go; holding fires LONG once and swallows the release.
 enum Press { NONE, SHORT, LONG };
 const uint32_t HOLD_MS = 900;
+#ifdef BOARD_CYD
+const uint32_t TOUCH_HOLD_MS = 3000;     // a finger on the screen: longer, or a slow tap opens the setup page
+#else
+const uint32_t TOUCH_HOLD_MS = HOLD_MS;  // there the top key is a real key
+#endif
 
 struct Button {
   int      pin;
@@ -344,7 +349,7 @@ Press poll(Button& b) {
     if (d) { b.since = now; b.held = false; return NONE; }
     return b.held ? NONE : SHORT;
   }
-  if (b.down && !b.held && now - b.since > HOLD_MS) { b.held = true; return LONG; }
+  if (b.down && !b.held && now - b.since > (b.pin == BTN_B ? TOUCH_HOLD_MS : HOLD_MS)) { b.held = true; return LONG; }
   return NONE;
 }
 

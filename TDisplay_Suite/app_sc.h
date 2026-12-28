@@ -8,12 +8,15 @@
 // by itself and goes back afterwards.
 // Keys: BTN_B next page, BTN_A that automatic switch on / off.
 //
+// The page picked last and the automatic switch are kept over a restart.
+//
 // The 3.5" CYD uses its whole 480x320 screen in colour (setNative) with six pages: Flight
 // (speed, altitude, vertical speed, heading, fuel, shield faces), Systems (the ship's warning
 // lights, power, weapons, countermeasures), Quantum, Contract, Pilot and Load. Tap a tab to open its
 // page, tap anywhere else for the next one. A missile lock or hits flash on every page.
 #pragma once
 #include <HTTPClient.h>
+#include <Preferences.h>
 #include <ArduinoJson.h>
 
 namespace sctel {
@@ -34,7 +37,7 @@ WiFiClient   net;
 HTTPClient   http;
 JsonDocument doc;
 int      page = 0, backTo = -1;       // backTo: the page to return to after a jump
-bool     autoJump = true, wasJumping = false;
+bool     autoJump = true, wasJumping = false;   // page and autoJump are kept in flash
 uint32_t lastTry = 0, lastOk = 0, noteAt = 0;
 bool     failed = false, dirty = true;
 
@@ -239,6 +242,7 @@ bool problem(const char*& big, const char*& small) {
   if (!strcmp(st, "nogame"))   { big = "Game not running"; small = "Or its telemetry is turned off"; }
   if (!strcmp(st, "nopass"))   { big = "Needs a passphrase"; small = "Run the bridge with --set-passphrase"; }
   if (!strcmp(st, "badpass"))  { big = "Wrong passphrase"; small = "Check the game's Options > Comms"; }
+  if (!strcmp(st, "noexe"))    { big = "Game not found"; small = "Pick its folder in SC Screens on the PC"; }
   if (!strcmp(st, "noschema")) { big = "Can't read the game"; small = "The bridge found no StarCitizen.exe"; }
   return true;
 }
@@ -612,6 +616,31 @@ void draw() {
   show();
 }
 
+// ---------- kept over a restart ----------
+void savePage() {
+  Preferences p;
+  p.begin("suite", false);
+  if (p.getInt("scpage", 0) != page) p.putInt("scpage", page);
+  if (p.getBool("scauto", true) != autoJump) p.putBool("scauto", autoJump);
+  p.end();
+}
+
+void loadPage() {
+  Preferences p;
+  p.begin("suite", true);
+  page = constrain(p.getInt("scpage", 0), 0, PAGES - 1);
+  autoJump = p.getBool("scauto", true);
+  p.end();
+}
+
+// Two screens side by side: the left one stays on Flight, the right one shows the second page
+// (Systems on the 3.5" screen) and goes to Quantum during a jump.
+void setSide(bool left) {
+  page = left ? 0 : 1;
+  autoJump = !left;
+  savePage();
+}
+
 // ---------- data ----------
 void follow() {
   bool now = jumping();
@@ -651,7 +680,7 @@ void start() {
   lastTry = lastOk = noteAt = 0;
   failed = wasJumping = false;
   backTo = -1;
-  page = 0;
+  loadPage();
 #ifdef BOARD_CYD35
   setNative();
 #endif
@@ -668,12 +697,15 @@ void press(int pin) {
   if (pin == BTN_B && touch::pressTap && touch::pressY < big::TAB_H) {
     page = constrain(touch::pressX * PAGES / big::W, 0, PAGES - 1);
     backTo = -1;
+    savePage();
     draw();
     return;
   }
 #endif
   if (pin == BTN_B) { page = (page + 1) % PAGES; backTo = -1; }
   else              { autoJump = !autoJump; noteAt = millis(); }
+  // During a jump the page is a temporary one, so keep the one to return to.
+  if (backTo < 0) savePage();
   draw();
 }
 

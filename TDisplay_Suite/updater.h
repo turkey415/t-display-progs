@@ -44,16 +44,32 @@ void screen(const String& title, const String& line1, const String& line2 = "", 
   show();
 }
 
+// The version of the newest release, "" when that can't be read within about CHECK_MS. Follows
+// GitHub's redirects itself, so that the limit holds for all of them together: a stalled TLS
+// handshake alone would otherwise keep the start-up screen waiting for two minutes.
+const uint32_t CHECK_MS = 10000;
+
 String latest(String& problem) {
-  WiFiClientSecure client;
-  client.setInsecure();     // see the README: the download is checked as a firmware image, not signed
-  HTTPClient http;
-  http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);   // GitHub sends release files from another host
-  http.setTimeout(8000);
-  if (!http.begin(client, String(RELEASES) + "version.txt")) { problem = "Bad update address"; return ""; }
-  int code = http.GET();
-  String v = code == 200 ? http.getString() : "";
-  http.end();
+  uint32_t t0 = millis();
+  String url = String(RELEASES) + "version.txt", v;
+  int code = 0;
+  for (int hop = 0; hop < 5; hop++) {
+    int left = (int)CHECK_MS - (int)(millis() - t0);
+    if (left < 500) { problem = "GitHub is too slow"; return ""; }
+    WiFiClientSecure client;
+    client.setInsecure();     // see the README: the download is checked as a firmware image, not signed
+    client.setHandshakeTimeout(constrain(left / 1000, 1, 4));      // seconds
+    HTTPClient http;
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    http.setConnectTimeout(min(left, 3000));
+    http.setTimeout(min(left, 3000));
+    if (!http.begin(client, url)) { problem = "Bad update address"; return ""; }
+    code = http.GET();
+    if (code == 200) v = http.getString();
+    if (code >= 301 && code <= 308) url = http.getLocation();       // GitHub sends release files from another host
+    http.end();
+    if (code < 301 || code > 308) break;
+  }
   v.trim();
   if (v.startsWith("v")) v.remove(0, 1);
   if (code != 200) problem = code == 404 ? "No release on GitHub yet" : code < 0 ? "Can't reach GitHub" : "GitHub said HTTP " + String(code);
@@ -115,7 +131,7 @@ void check(bool shown) {
 
   String problem;
   String v = latest(problem);
-  Serial.printf("update: running %s, latest %s %s\n", FW_VERSION, v.c_str(), problem.c_str());
+  Serial.printf("update: running %s, latest %s %s (%u ms)\n", FW_VERSION, v.c_str(), problem.c_str(), millis() - lastCheck);
   if (!v.length()) { if (shown) { screen("Can't check", problem, "", C_BAD); delay(3000); } return; }
   if (!newer(v, FW_VERSION)) { if (shown) { screen("Up to date", "v" FW_VERSION " is the newest", "", C_GOOD); delay(2500); } return; }
 

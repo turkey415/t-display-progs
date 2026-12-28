@@ -1,0 +1,95 @@
+# Builds SC Screens: the Windows app and the telemetry-only firmware for the 3.5" CYD.
+# Pushing a tag sc-vX.Y.Z (matching VERSION in sc_screens.py) publishes both as a pre-release.
+# It must never become the "latest" release: the displays update themselves from that one.
+name: SC Screens
+
+on:
+  pull_request:
+    paths: ["sc-screens/**", "TDisplay_Suite/**", "tools/cyd35_flags.txt", ".github/workflows/sc-screens.yml"]
+  push:
+    tags: ["sc-v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: sc-screens
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          v=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' sc_screens.py)
+          echo "sc_screens.py: $v, tag: ${GITHUB_REF_NAME}"
+          test "sc-v$v" = "${GITHUB_REF_NAME}"
+
+      - name: Test
+        run: python -m unittest discover -s tests -v
+
+      - name: Build
+        run: |
+          python -m pip install --quiet pyinstaller
+          python -m PyInstaller --onefile --windowed --noconfirm --name SC-Screens --paths . sc_screens.py
+
+      - name: Run the exe's own check
+        run: |
+          $p = Start-Process dist/SC-Screens.exe -ArgumentList '--selftest' -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'the self-test hung' }
+          if ($p.ExitCode -ne 0) { throw "the self-test failed: $($p.ExitCode)" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sc-screens-windows
+          path: sc-screens/dist/SC-Screens.exe
+          retention-days: 7
+
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: ESP32 core and libraries
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli config set library.enable_unsafe_install true
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.12
+          arduino-cli lib install "TFT_eSPI@2.5.43" "ArduinoJson@7.4.3" "WiFiManager@2.0.17"
+          arduino-cli lib install --git-url https://github.com/marian-craciunescu/ESP32Ping.git#357e5f5fc983092442921204b3cdefd89e624fe5
+      - name: Build
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs --output-dir build \
+            --build-property "compiler.cpp.extra_flags=$(cat tools/cyd35_flags.txt) -DSC_ONLY" TDisplay_Suite
+          cp build/TDisplay_Suite.ino.merged.bin CYD35_SC-full.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sc-screens-firmware
+          path: CYD35_SC-full.bin
+          retention-days: 7
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [windows, firmware]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/* --prerelease --latest=false --title "SC Screens ${GITHUB_REF_NAME#sc-v}" --notes-file sc-screens/README.md
