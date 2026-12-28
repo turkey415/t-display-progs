@@ -5,7 +5,7 @@
 // GET http://<hub>/deck), so its rules can change without new firmware. It only shows data.
 //
 // Keys: BTN_B (a tap) steps through every page, and the automatic order comes back after a
-// minute; BTN_A keeps the page that is showing, or lets go of it.
+// minute; on the 3.5" CYD a tap on a Star Citizen tab opens that tab instead. BTN_A keeps the page that is showing, or lets go of it.
 //
 // Drawn at 480x320 on the 3.5" CYD, 320x240 on the 2.8" one and 320x170 on the T-Display.
 #pragma once
@@ -390,7 +390,22 @@ void run() {
   }
 }
 
+#ifdef BOARD_CYD35
+// A tap on one of the Star Citizen page's tabs. They are not drawn while it shows a problem.
+bool onScTab() {
+  const char *big, *small;
+  return inSc && touch::pressTap && touch::pressY < sctel::big::TAB_H && !sctel::problem(big, small);
+}
+#endif
+
 void press(int pin) {
+#ifdef BOARD_CYD35
+  if (pin == BTN_B && onScTab()) {       // open the tab and stay here a minute, then automatic again
+    sctel::press(pin);
+    if (!pinned) { manual = true; manualAt = millis(); }
+    return;
+  }
+#endif
   if (pin == BTN_B) {
     pinned = false;
     manual = true;
