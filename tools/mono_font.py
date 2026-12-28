@@ -7,8 +7,7 @@ import os
 import sys
 from PIL import Image, ImageDraw, ImageFont
 
-SIZES = [(12, range(32, 127)), (14, range(32, 127)), (18, range(32, 127)), (26, range(32, 127)),
-         (64, range(43, 59))]          # 64 px: + , - . / 0-9 :
+SIZES = [(px, range(32, 127)) for px in (12, 14, 17, 21, 32)] + [(76, range(43, 59))]   # 76 px: + , - . / 0-9 :
 out = ["// Made by tools/mono_font.py from Noto Sans Mono Bold (SIL Open Font License 1.1).",
        "#pragma once"]
 for px, chars in SIZES:
