@@ -88,7 +88,7 @@ The CYD's only readable button is BOOT (the other is RESET), so the touchscreen 
 | Do this | Same as on the T-Display |
 | --- | --- |
 | Tap anywhere on the screen | Press top |
-| Hold the screen | Hold top (Wi-Fi & settings hotspot, also at power-on) |
+| Hold the screen for 3 seconds | Hold top (Wi-Fi & settings hotspot, also at power-on) |
 | Press BOOT | Press bottom |
 | Hold BOOT | Hold bottom (app menu). In the menu you can also tap a row to open it. |
 | Tap while powered off | Turns it back on |

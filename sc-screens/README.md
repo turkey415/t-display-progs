@@ -30,7 +30,7 @@ Do one screen at a time, because both make a hotspot with the same name.
 2. **Configure WiFi**: pick your network, type its password, type the PC's address as the Star Citizen PC, and `L` or `R` for the left or right screen.
 3. Save. It restarts and connects.
 
-**L** stays on Flight. **R** shows Systems, and Quantum during a jump. Tap a tab to change the page; the screen remembers it. Hold the screen to open the setup again.
+**L** stays on Flight. **R** shows Systems, and Quantum during a jump. Tap a tab to change the page; the screen remembers it. Hold a finger on the screen for 3 seconds to open the setup again.
 
 Tick **Show a test flight** in the PC app to try the screens without the game.
 
