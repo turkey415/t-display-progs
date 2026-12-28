@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sc_telemetry as tlm  # noqa: E402
 from tools import display_bridge as bridge  # noqa: E402
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 NAME = "SC Screens"
 DATA = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), NAME)
 SETTINGS = os.path.join(DATA, "settings.json")
