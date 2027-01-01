@@ -44,10 +44,10 @@ Tick **Show a test flight** in the PC app to try the screens without the game.
 | Waiting for Star Citizen, with the game running | Turn on Game Telemetry and restart the game |
 | Star Citizen not found | **Pick the game folder** in the app |
 
-The Load page needs [csr](https://github.com/turkey415/csr) on the PC; without it that page stays empty.
+The Load page needs a modified version of csr on the PC that is not available for download; without it that page stays empty.
 
 ## Privacy and terms
 
 The app reads the game's telemetry on this PC and answers only devices on your own network. It leaves out your player name and balance. The telemetry passphrase never leaves the PC. Free, fan-made, not for sale, and not affiliated with Cloud Imperium Games.
 
-`sc_telemetry.py` and `tools/display_bridge.py` are copies from [csr](https://github.com/turkey415/csr) (MIT, see `LICENSE-csr`); change them there first.
+`sc_telemetry.py` comes from [csr](https://github.com/archelium/csr) by archelium (MIT, see `LICENSE-csr`).

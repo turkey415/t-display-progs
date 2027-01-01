@@ -1,7 +1,7 @@
 // SC Telemetry
 // Live Star Citizen data from the game PC: speed, fuel, shields, quantum travel, the tracked
 // contract and the pilot's vitals. The game only serves telemetry to its own PC, so a small
-// bridge runs there (tools/display_bridge.py in github.com/turkey415/csr) and this app reads
+// bridge runs there (sc-screens/tools/display_bridge.py) and this app reads
 // http://<bridge>/sc about five times a second. It only shows data; it controls nothing.
 //
 // Pages: Flight, Quantum, Contract, Pilot, Load (the cargo loading countdown). Starting a quantum jump brings up the Quantum page
